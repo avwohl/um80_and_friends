@@ -2,7 +2,12 @@
 
 This file lists all notable changes to the um80 toolchain.
 
-## [Unreleased]
+## [0.4.4] - 2026-12-12
+
+### Assembler and linker
+
+- Use `.ALIGN` to align an item on a power-of-two boundary. The REL
+  alignment record lets ul80 align the segment when it places the module.
 
 ### Docs
 

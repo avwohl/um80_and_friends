@@ -146,6 +146,34 @@ def test_same_fields_at_another_origin():
         assert _image(linker, start, 20) == _expected(linker)
 
 
+def test_align_relocates_code_data_and_common(tmp_path):
+    second = """\
+        PUBLIC CODE, DATA, BUF
+        CSEG
+        DB 1
+        .ALIGN 16
+CODE:   DB 2
+        DSEG
+        DB 3
+        .ALIGN 32
+DATA:   DB 4
+        COMMON /WORK/
+        DS 1
+        .ALIGN 64
+BUF:    DS 2
+        END
+"""
+    linker = _link(tmp_path, origin=0x123, second=second)
+    code = _addr(linker, "CODE")
+    data = _addr(linker, "DATA")
+    i, offset, seg, _ = linker.globals["BUF"]
+    buf = linker.relocate_value(linker.modules[i], offset, seg, "WORK")
+    assert (code % 16, data % 32, buf % 64) == (0, 0, 0)
+    assert _image(linker, code, 1) == b"\x02"
+    assert _image(linker, data, 1) == b"\x04"
+    assert linker.bss_end == buf + 2
+
+
 def _save_prl(linker, d):
     path = os.path.join(d, "OUT.PRL")
     linker.save_prl(path)

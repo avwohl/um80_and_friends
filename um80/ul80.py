@@ -32,6 +32,7 @@ class Module:
         self.code = bytearray()  # Loaded code/data
         self.code_size = 0
         self.data_size = 0
+        self.alignments = {}
         self.code_base = 0  # Will be set during linking
         self.data_base = 0
         self.code_start = 0  # Starting offset within code buffer (for absolute ORG)
@@ -581,6 +582,18 @@ class Linker:
                     expr_items.append(item)
 
             elif item_type == 'EXTENSION':
+                if item[1] == EXT_ITEM_ALIGN:
+                    payload = item[2]
+                    if (len(payload) != 2 or payload[0] not in
+                            (ADDR_PROGRAM_REL, ADDR_DATA_REL, ADDR_COMMON_REL)
+                            or not 1 <= payload[1] <= 15):
+                        self.error(f"Module {module.name}: invalid alignment item")
+                        self.load_failed = True
+                    else:
+                        key = seg_key(payload[0])
+                        module.alignments[key] = max(
+                            module.alignments.get(key, 1), 1 << payload[1])
+                    continue
                 # An extension item this linker does not implement (e.g. the
                 # COBOL overlay segment sentinel).  The reader has consumed
                 # it, so the rest of the module still loads.
@@ -980,6 +993,8 @@ class Linker:
         loc = self.code_base
         for module, below in zip(self.modules, abs_before):
             loc = max(loc, below)
+            align = module.alignments.get(ADDR_PROGRAM_REL, 1)
+            loc += -loc & (align - 1)
             module.code_base = loc
             loc += self._cseg_len(module)
 
@@ -989,6 +1004,8 @@ class Linker:
 
         total_data = 0
         for module in self.modules:
+            align = module.alignments.get(ADDR_DATA_REL, 1)
+            total_data += -(self.data_base + total_data) & (align - 1)
             module.data_base = self.data_base + total_data
             total_data += module.data_size
 
@@ -1001,7 +1018,13 @@ class Linker:
         # all placed at common_base, on top of each other.)
         self.common_bases = {}
         total_common = 0
+        common_alignments = {}
+        for module in self.modules:
+            for name in module.commons:
+                align = module.alignments.get((ADDR_COMMON_REL, name), 1)
+                common_alignments[name] = max(common_alignments.get(name, 1), align)
         for name, size in self.commons.items():
+            total_common += -(self.common_base + total_common) & (common_alignments[name] - 1)
             self.common_bases[name] = self.common_base + total_common
             total_common += size
         self.total_common = total_common
@@ -1800,6 +1823,9 @@ class Linker:
             # anywhere else MP/M put it.
             raise LinkerError('\n'.join(
                 f"Error: {msg}" for msg in self.expr_unrelocatable))
+        if any(align > 256 for module in self.modules
+               for align in module.alignments.values()):
+            raise LinkerError("PRL files cannot preserve alignment greater than 256 bytes")
 
         code_length = len(self.output)
 
@@ -1817,10 +1843,9 @@ class Linker:
         # COMMON is placed after the image and is not in it: the memory MP/M
         # allocates has to reach its end.  (It asked for none: a program
         # with COMMON wrote past its segment.)
-        if self.total_common:
-            common_end = self.common_base + self.total_common
+        if self.total_common or any(module.alignments for module in self.modules):
             bss_size = max(bss_size,
-                           common_end - (self.output_base + code_length))
+                           self.bss_end - (self.output_base + code_length))
 
         # Build relocation bitmap - one bit per byte of code
         # Bit is set if corresponding byte is a HIGH byte of relocatable address

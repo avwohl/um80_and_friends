@@ -77,7 +77,7 @@ DRI_NAME_CHARS = DRI_NAME_START | frozenset('0123456789')
 # assemble_z80_instruction()).  See Assembler.is_operation().
 DIRECTIVES = frozenset({
     'ORG', 'EQU', 'SET', 'DEFL', 'ASET', 'DB', 'DEFB', 'DEFM', 'DC', 'DW', 'DEFW',
-    'DS', 'DEFS', 'CSEG', 'DSEG', 'ASEG', 'COMMON', 'PUBLIC', 'ENTRY', 'GLOBAL',
+    'DS', 'DEFS', '.ALIGN', 'CSEG', 'DSEG', 'ASEG', 'COMMON', 'PUBLIC', 'ENTRY', 'GLOBAL',
     'EXTRN', 'EXT', 'EXTERNAL', 'NAME', 'TITLE', 'SUBTTL', '$TITLE', 'PAGE',
     '$EJECT', '*EJECT', '.LIST', '.XLIST', '.RADIX', '.8080', '.Z80', '.SALL',
     '.LALL', '.XALL', '.SFCOND', '.LFCOND', '.TFCOND', '.CREF', '.XCREF',
@@ -4175,6 +4175,27 @@ class Assembler:
                         self.dbg_space = tuple(self.dbg_where()) + (val,)
                 self.loc += val
                 self.mark_location()
+            return True
+
+        if operator == '.ALIGN':
+            if len(ops) != 1:
+                self.error(".ALIGN requires one power of two")
+                return True
+            align = self.number_operand(ops[0], operator).value
+            if align < 1 or align > 32768 or align & (align - 1):
+                self.error(".ALIGN requires a power of two from 1 to 32768")
+                return True
+            origin = 0
+            if self.seg_type in (ADDR_PROGRAM_REL, ADDR_DATA_REL):
+                origin = self.segments[self.current_seg].org
+            self.loc += (origin - self.loc) & (align - 1)
+            self.mark_location()
+            if self.pass_num == 2:
+                self.select_common(self.current_common)
+                if self.seg_type != ADDR_ABSOLUTE and align > 1:
+                    self.output.write_extension(
+                        [EXT_ITEM_ALIGN, self.seg_type, align.bit_length() - 1])
+                self.output.write_set_location(self.seg_type, self.loc - origin)
             return True
 
         # CSEG/DSEG/ASEG - segment selection

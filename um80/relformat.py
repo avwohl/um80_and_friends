@@ -246,6 +246,7 @@ LINK_END_FILE = 15
 EXT_ITEM_OPERATOR = 0x41  # 'A': arithmetic operator
 EXT_ITEM_SYMBOL = 0x42    # 'B': value of an external symbol
 EXT_ITEM_VALUE = 0x43     # 'C': (relocatable) value
+EXT_ITEM_ALIGN = 0x55     # 'U': um80 area type and log2(base alignment)
 
 # Arithmetic operator codes of an 'A' extension item
 EXT_OP_STORE_BYTE = 1
